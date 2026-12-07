@@ -12,7 +12,8 @@ How it is made, in `.github/workflows/build-v2.yml`:
    `source-repository-package` checkouts, this repository, or GHC's sources), plus the
    NEEDED entries of the built executable (`readelf -d`), the system libraries it loads.
 2. Each CLI job runs `collect-cli.py` after the build: the Go build information of the
-   CLI and the license files of its modules, the npm packages in the pkg snapshot of
+   CLI and the license files of its modules (at the module root and in the directory of
+   each compiled package and its parents), the npm packages in the pkg snapshot of
    cli-ext, `process.versions`/`process.config` of the Node.js runtime embedded in it,
    its ELF dependencies and the byte markers `curated.json` lists.
 3. The `licenses` job runs `generate.py` over all those inputs (every engine build and
@@ -20,7 +21,9 @@ How it is made, in `.github/workflows/build-v2.yml`:
 
 `curated.json` holds what the inputs cannot decide, each entry with its reason: packages
 without a license file, the license chosen for a dual-licensed package, C libraries
-compiled into the engine, which sections of the Node.js `LICENSE` are compiled into the
+compiled into the engine, third-party code vendored in the repository's own packages
+(`test.py` scans their compiled sources for notices without an entry), pkg-fetch, which
+patches the Node.js sources of the runtime, which sections of the Node.js `LICENSE` are compiled into the
 runtime, components of V8 the `LICENSE` does not list, the names printed for the system
 libraries the executables load (by soname; an unknown soname fails), and the counts of
 the last reviewed inventory. `generate.py` fails on any component it cannot place and on any

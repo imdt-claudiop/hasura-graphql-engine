@@ -37,9 +37,28 @@
       "th-lift": {"spdx": "BSD-3-Clause", "texts": ["COPYING", "BSD3"],
                   "reason": "COPYING: the package can be used under either the GPL v2 or the 3-clause BSD license; the .cabal declares BSD3, so it is used under BSD-3-Clause and the GPL-2 text is not reproduced"}
     },
+    "vendored": [
+      {"name": "ip (vendored in hasura-extras as Net.IPv4 and Net.IPv6)", "package": "hasura-extras",
+       "holder": "Andrew Martin", "spdx": "BSD-3-Clause",
+       "text": {"file": "server/lib/hasura-extras/src/Net/IPv4.hs", "from": "Copyright Andrew Martin (c) 2016", "to": "OF THE POSSIBILITY OF SUCH DAMAGE."},
+       "files": ["server/lib/hasura-extras/src/Net/IPv4.hs", "server/lib/hasura-extras/src/Net/IPv6.hs"],
+       "evidence": [{"file": "server/lib/hasura-extras/src/Net/IPv4.hs", "contains": "Vendored from the 'ip' package at 7cbe515d6"},
+                    {"file": "server/lib/hasura-extras/src/Net/IPv6.hs", "contains": "Vendored from the 'ip' package at 7cbe515d6"}],
+       "reason": "both modules are vendored from the ip package at 7cbe515d6 and carry its BSD-3-Clause license in their header, reproduced here"},
+      {"name": "http-client-restricted (portions in hasura-extras, Network.HTTP.Client.Restricted)", "package": "hasura-extras",
+       "holder": "Joey Hess", "spdx": "MIT",
+       "text": {"template": "MIT.txt"},
+       "files": ["server/lib/hasura-extras/src/Network/HTTP/Client/Restricted.hs"],
+       "evidence": [{"file": "server/lib/hasura-extras/src/Network/HTTP/Client/Restricted.hs", "contains": "Portions from http-client-restricted Copyright 2018 Joey Hess"}],
+       "reason": "the module header names portions from http-client-restricted (Copyright 2018 Joey Hess, License: MIT); the standard MIT text is reproduced with that holder. Its portions from http-client-tls are covered by the http-client-tls entry"},
+      {"name": "aeson (derived code in aeson-ordered, Data.Aeson.Ordered)", "package": "aeson-ordered",
+       "covered": "the module header names Bryan O'Sullivan and MailRank, Inc.; the aeson-ordered LICENSE (BSD-3-Clause, listed with the package) carries the copyright lines of MailRank, Inc. and the Aeson project contributors, and aeson itself is listed with its own LICENSE",
+       "files": ["server/lib/aeson-ordered/src/Data/Aeson/Ordered.hs"],
+       "evidence": [{"file": "server/lib/aeson-ordered/src/Data/Aeson/Ordered.hs", "contains": "(c) 2011-2016 Bryan O'Sullivan"}]}
+    ],
     "c_components": [
       {"name": "mimalloc", "holder": "Microsoft Corporation, Daan Leijen", "spdx": "MIT",
-       "text": "preload-mimalloc/mimalloc/LICENSE",
+       "text": "preload-mimalloc/mimalloc/LICENSE", "files": ["preload-mimalloc/mimalloc/src/static.c"],
        "evidence": {"file": "server/graphql-engine.cabal", "contains": ["common preload-mimalloc", "c-sources:       ../preload-mimalloc/mimalloc/src/static.c", "import: preload-mimalloc"]},
        "reason": "compiled into the engine executable through the c-sources of the preload-mimalloc stanza that executable graphql-engine imports; not a cabal package, so the build plan does not list it"},
       {"name": "libdeflate (C library bundled in libdeflate-hs)", "package": "libdeflate-hs", "holder": "Eric Biggers", "spdx": "MIT",
@@ -60,8 +79,12 @@
 
   "cli": {
     "extra_files": {
-      "pkg-LICENSE": "cli-ext/node_modules/@yao-pkg/pkg/LICENSE"
+      "pkg-LICENSE": "cli-ext/node_modules/@yao-pkg/pkg/LICENSE",
+      "pkg-fetch-license.md": "cli-ext/node_modules/@yao-pkg/pkg-fetch/license.md"
     },
+    "pkg_fetch": {"name": "@yao-pkg/pkg-fetch (patches applied to the Node.js sources of the runtime)", "holder": "Zeit, Inc.",
+                  "spdx": "MIT", "text": "pkg-fetch-license.md", "lock_key": "node_modules/@yao-pkg/pkg-fetch",
+                  "reason": "the CLI job builds the Node.js runtime of cli-ext with pkg-fetch (need() with forceBuild in build-v2.yml), which applies its patches to the Node.js sources before compiling them"},
     "pkg": {"name": "@yao-pkg/pkg (prelude and bootstrap code in cli-ext)", "holder": "Vercel, Inc. and contributors", "spdx": "MIT", "text": "pkg-LICENSE",
             "reason": "pkg packages cli-ext and writes its own prelude and bootstrap code into the executable"},
     "go_compiled_files": ["github.com/cyphar/filepath-securejoin"],

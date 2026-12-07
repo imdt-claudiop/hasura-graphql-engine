@@ -2,7 +2,7 @@
 """Check hasura-licenses.txt against the inputs it was generated from.
 
 The CLI claims C1a to C7b are the 28 rows of the conference of the CLI license
-notice done on release v2.50.7-bbb.5; E1 to E7 cover the engine (E7 also cli-ext's
+notice done on release v2.50.7-bbb.5; E1 to E9 cover the engine (E7 also cli-ext's
 system libraries); M1 the source
 code offer that MPL-2.0 section 3.2(a) asks for. Every claim is checked on every
 architecture given. Prints one line per claim, writes a Markdown table to
@@ -73,7 +73,7 @@ def text_of(inv, comp):
     return "\n".join(inv["texts"][tid] for _label, tid in comp["texts"])
 
 
-def check_cli(ch, cli_dirs, inv, cur, node_src, trees):
+def check_cli(ch, cli_dirs, inv, cur, node_src, trees, repo):
     expect = cur["expect"]
     go_comps = {c["name"]: c for c in by_section(inv, "cli-go")}
     for d in cli_dirs:
@@ -105,7 +105,7 @@ def check_cli(ch, cli_dirs, inv, cur, node_src, trees):
         notices = {}
         for m in mods:
             for f in (m["files"].split(",") if m["files"] != "-" else []):
-                if f.upper().startswith("NOTICE"):
+                if os.path.basename(f).upper().startswith("NOTICE"):
                     notices[m["module"]] = common.read_text(os.path.join(d, "go", f"{m['module']}@{m['version']}", f))
         ok = set(notices) == set(GO_NOTICES) and all(GO_NOTICES[k] in re.sub(r"\s+", " ", v) for k, v in notices.items())
         ch.claim(f"C2c/{arch}", "the Apache-2.0 NOTICE files are those of yaml v2/v3, knownhosts and spinner, as quoted",
@@ -144,10 +144,22 @@ def check_cli(ch, cli_dirs, inv, cur, node_src, trees):
         scoped = all(any(n.startswith(p) for n in names) for p in ("@graphql-codegen/", "@graphql-tools/"))
         ch.claim(f"C6b/{arch}", "notable npm packages present with their license and holder",
                  not bad and scoped and "relay-compiler" not in names, f"mismatches {bad or 'none'}; scopes present={scoped}")
+        nested = common.read_tsv(os.path.join(d, "go-package-licenses.tsv"))
+        missing = [f"{r['module']}/{r['file']}" for r in nested
+                   if r["module"] not in go_comps or r["file"] not in {lbl for lbl, _t in go_comps[r["module"]]["texts"]}]
+        ch.claim(f"C8/{arch}", "license files in the directory of a compiled Go package (or its parents) are in the file",
+                 not missing, f"{len(nested)} nested files ({', '.join(sorted({r['module'] + '/' + r['file'] for r in nested}))})"
+                 + (f"; missing {missing}" if missing else ""))
         elf = common.read_json(os.path.join(d, "elf.json"))
         ch.claim(f"C7a/{arch}", "cli-ext is linked dynamically against glibc, libstdc++ and libgcc_s",
                  {"libstdc++.so.6", "libgcc_s.so.1", "libc.so.6"} <= set(elf["needed"]) and elf["glibcxx"] == "3.4.30",
                  f"NEEDED {elf['needed']}, GLIBCXX {elf['glibcxx']}, GLIBC {elf['glibc']}")
+    pf = cur["cli"]["pkg_fetch"]
+    lock = common.read_json(os.path.join(repo, "cli-ext", "package-lock.json"))["packages"][pf["lock_key"]]["version"]
+    c = next((x for x in by_section(inv, "cli-node") if x["name"] == pf["name"]), None)
+    ch.claim("P1", "pkg-fetch, which patches the Node.js sources of the runtime, is listed with an MIT text and its locked version",
+             c and c["version"] == lock and "MIT" in common.classify(text_of(inv, c)) and pf["holder"] in text_of(inv, c),
+             f"listed {c['version'] if c else 'no'}, lock file {lock}")
     restrictive = []
     for c in inv["components"]:
         if c["section"] in ("cli-go", "cli-npm", "cli-node"):
@@ -306,6 +318,74 @@ def check_libraries(ch, engine_dirs, cli_dirs, cur, text):
              m and not problems, "; ".join(problems) or f"engine {measured.get('engine')}; cli-ext {measured.get('cli-ext')}")
 
 
+MARKER = re.compile(r"Original license|Portions from|Vendored from|copyright", re.IGNORECASE)
+SOURCE_EXT = (".hs", ".hsc", ".lhs", ".c", ".h")
+
+
+def compiled_sources(repo, rel, name):
+    """Source files of the components of a repository package linked into the engine: its
+    libraries (and, for graphql-engine, executable graphql-engine), with the common stanzas."""
+    cabal = common.read_text(os.path.join(repo, rel, f"{name}.cabal"))
+    files, take = set(), False
+    for line in cabal.splitlines():
+        if line and not line[0].isspace() and not line.startswith("--"):
+            head = line.split()
+            kind = head[0].lower()
+            take = (kind in ("library", "common")
+                    or (kind == "executable" and name == "graphql-engine" and head[1:2] == ["graphql-engine"]))
+            continue
+        if not take:
+            continue
+        m = re.match(r"\s*(hs-source-dirs|c-sources)\s*:\s*(.*)", line, re.IGNORECASE)
+        if not m:
+            continue
+        for item in re.split(r"[,\s]+", m.group(2).strip()):
+            if not item:
+                continue
+            path = os.path.normpath(os.path.join(repo, rel, item))
+            if m.group(1).lower() == "c-sources":
+                files.add(path)
+            else:
+                for dirpath, _dirs, names in os.walk(path):
+                    files.update(os.path.join(dirpath, n) for n in names if n.endswith(SOURCE_EXT))
+    return files
+
+
+def check_vendored(ch, engine_dirs, inv, cur, repo):
+    vend = cur["engine"]["vendored"]
+    comps = {c["name"]: c for c in by_section(inv, "engine-vendored")}
+    problems = []
+    for v in vend:
+        for ev in v["evidence"]:
+            if ev["contains"] not in common.read_text(os.path.join(repo, ev["file"])):
+                problems.append(f"{v['name']}: '{ev['contains']}' not in {ev['file']}")
+        if "covered" in v:
+            continue
+        c = comps.get(v["name"])
+        if not c:
+            problems.append(f"{v['name']}: not in the file")
+        elif v["spdx"] not in common.classify(text_of(inv, c)) or v["holder"] not in text_of(inv, c):
+            problems.append(f"{v['name']}: text not {v['spdx']} with holder {v['holder']}")
+    ch.claim("E8", "third-party code vendored in repository packages is listed with holder, license and evidence",
+             not problems, "; ".join(problems) or f"{len(comps)} listed, {len(vend) - len(comps)} covered by a listed license")
+    covered = {os.path.normpath(os.path.join(repo, f))
+               for v in vend + cur["engine"]["c_components"] for f in v.get("files", [])}
+    rows = [r for r in common.read_tsv(os.path.join(engine_dirs[0], "units.tsv")) if r["source"] == "local"]
+    flagged, scanned = [], 0
+    for r in rows:
+        m = re.search(r"this repository \(([^)]*)\)", r["notes"])
+        for path in sorted(compiled_sources(repo, m.group(1) if m else "server", r["package"])):
+            scanned += 1
+            for line in common.read_text(path).splitlines():
+                if MARKER.search(line) and not ("copyright" in line.lower() and "hasura" in line.lower()
+                                                and not re.search(r"Original license|Portions from|Vendored from", line)):
+                    if path not in covered:
+                        flagged.append(f"{os.path.relpath(path, repo)}: {line.strip()[:60]}")
+                    break
+    ch.claim("E9", "no compiled source of a repository package carries a third-party notice without a curated entry",
+             scanned and not flagged, "; ".join(flagged) or f"{scanned} source files of {len(rows)} packages scanned")
+
+
 def check_mpl(ch, inv, text):
     bad = []
     mpl = [c for c in inv["components"] if "MPL" in c["spdx"]]
@@ -337,9 +417,10 @@ def main():
     ch = Checks()
     ch.claim("F1", "the file names the release tag and commit", inv["tag"] in text and inv["commit"] in text,
              f"{inv['tag']} {inv['commit'][:10]}")
-    check_cli(ch, sorted(args.cli), inv, cur, node_src, common.read_json(args.trees))
+    check_cli(ch, sorted(args.cli), inv, cur, node_src, common.read_json(args.trees), args.repo)
     check_engine(ch, sorted(args.engine), inv, cur, args.repo)
     check_libraries(ch, sorted(args.engine), sorted(args.cli), cur, text)
+    check_vendored(ch, sorted(args.engine), inv, cur, args.repo)
     check_mpl(ch, inv, text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

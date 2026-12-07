@@ -8,7 +8,10 @@ Run from the repository root of the cli job, after the CLI is built. Writes into
                        modules linked into it
   go-modules.tsv       per linked module: version, the h1 sum of the build information,
                        the h1 sum `go mod download` reports, and the files collected
-  go/<module>@<ver>/   the license-looking and NOTICE files at the root of the module
+  go/<module>@<ver>/   the license-looking and NOTICE files at the root of the module and,
+                       keeping their relative path, those in the directory of each
+                       compiled package of the module and in its parents up to the root
+  go-package-licenses.tsv  those nested files, with the compiled packages they apply to
   go-list.tsv          per compiled Go package: module, directory, the SPDX line of
                        each compiled file of the modules listed in curated.json
                        (go_compiled_files), to show which of their files are linked
@@ -79,34 +82,71 @@ def parse_buildinfo(text):
     return mods
 
 
+def compiled_packages(args):
+    """go list -deps of ./cmd/hasura for the target: (module, package, dir, go files, module dir)."""
+    env = dict(os.environ, GOOS="linux", GOARCH=args.arch, CGO_ENABLED="0")
+    listing = run(["go", "list", "-deps", "-f",
+                   "{{if .Module}}{{.Module.Path}}{{else}}std{{end}}\t{{.ImportPath}}\t{{.Dir}}\t"
+                   "{{join .GoFiles \",\"}}\t{{if .Module}}{{.Module.Dir}}{{end}}",
+                   "./cmd/hasura"], cwd=args.go_dir, env=env)
+    return [line.split("\t") for line in listing.splitlines()]
+
+
+def nested_license_files(pkg_dir, mod_dir):
+    """License-looking files of a package directory and of each parent up to (not including)
+    the module root, as paths relative to the module root."""
+    found = []
+    d = os.path.abspath(pkg_dir)
+    root = os.path.abspath(mod_dir)
+    while d != root and d.startswith(root + os.sep):
+        for name in sorted(os.listdir(d)):
+            if os.path.isfile(os.path.join(d, name)) and LICENSE_NAME.match(name):
+                found.append(os.path.relpath(os.path.join(d, name), root))
+        d = os.path.dirname(d)
+    return found
+
+
 def collect_go(args, curated, out):
     info = run(["go", "version", "-m", args.cli])
     with open(os.path.join(out, "go-version-m.txt"), "w") as f:
         f.write(info)
+    packages = compiled_packages(args)
+    nested = {}  # module -> {relative path: [packages]}
+    for module, package, directory, _files, mod_dir in packages:
+        if module == "std" or not mod_dir:
+            continue
+        for rel in nested_license_files(directory, mod_dir):
+            nested.setdefault(module, {}).setdefault(rel, []).append(package)
+
     env = dict(os.environ, GOFLAGS="-mod=mod")
     rows = []
     for mod in parse_buildinfo(info):
         mv = f"{mod['path']}@{mod['version']}"
         meta = json.loads(run(["go", "mod", "download", "-json", mv], cwd=args.go_dir, env=env))
         files = copy_license_files(meta["Dir"], os.path.join(out, "go", mv))
+        for rel in sorted(nested.get(mod["path"], {})):
+            dest = os.path.join(out, "go", mv, rel)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copyfile(os.path.join(meta["Dir"], rel), dest)
+            files.append(rel)
         rows.append([mod["path"], mod["version"], mod["sum"], meta.get("Sum", ""), ",".join(files) or "-"])
     with open(os.path.join(out, "go-modules.tsv"), "w") as f:
         f.write("module\tversion\tbuildinfo_sum\tdownload_sum\tfiles\n")
         for r in rows:
             f.write("\t".join(r) + "\n")
+    with open(os.path.join(out, "go-package-licenses.tsv"), "w") as f:
+        f.write("module\tfile\tpackages\n")
+        for module in sorted(nested):
+            for rel, pkgs in sorted(nested[module].items()):
+                f.write(f"{module}\t{rel}\t{','.join(sorted(pkgs))}\n")
 
     goroot = run(["go", "env", "GOROOT"]).strip()
     shutil.copyfile(os.path.join(goroot, "LICENSE"), os.path.join(out, "go-LICENSE"))
 
     watched = set(curated["cli"]["go_compiled_files"])
-    env = dict(os.environ, GOOS="linux", GOARCH=args.arch, CGO_ENABLED="0")
-    listing = run(["go", "list", "-deps", "-f",
-                   "{{if .Module}}{{.Module.Path}}{{else}}std{{end}}\t{{.ImportPath}}\t{{.Dir}}\t{{join .GoFiles \",\"}}",
-                   "./cmd/hasura"], cwd=args.go_dir, env=env)
     with open(os.path.join(out, "go-list.tsv"), "w") as f:
         f.write("module\tpackage\tfile\tspdx\n")
-        for line in listing.splitlines():
-            module, package, directory, files = line.split("\t")
+        for module, package, directory, files, _mod_dir in packages:
             if module not in watched:
                 f.write(f"{module}\t{package}\t-\t-\n")
                 continue

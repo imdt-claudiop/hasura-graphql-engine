@@ -51,7 +51,7 @@ The fork and every modification listed here are distributed under the same
   build jobs) reads the cabal build plan and collects the license texts of every package
   linked into the engine, and the NEEDED entries of the engine executable, which the
   file names as the system libraries it loads; `collect-cli.py` (CLI jobs) reads the CLI executable: its Go
-  build information and modules, the npm packages of the pkg snapshot of cli-ext and the
+  build information and modules (with the license files of each compiled package directory), the npm packages of the pkg snapshot of cli-ext and the
   Node.js runtime embedded in it. `generate.py` writes `hasura-licenses.txt` from those
   inputs and `curated.json` (the judgments the inputs cannot make, each with its reason),
   and `test.py` checks the result, including the claims of the CLI license review of

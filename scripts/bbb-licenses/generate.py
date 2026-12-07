@@ -134,6 +134,20 @@ def add_engine(out, args, cur, used):
             fail(f"engine package {name}-{version} ({spdx}) has no license text and no curated entry")
         out.add("engine", name, version, spdx, texts, source=engine_source(row, args.tag, ghc_version), note=note)
 
+    for v in ecur["vendored"]:
+        if "covered" in v:
+            continue
+        t = v["text"]
+        if "template" in t:
+            texts = [(f"standard {v['spdx']} text", common.template(t["template"], v["holder"]))]
+        else:
+            src = common.read_text(os.path.join(args.repo, t["file"]))
+            start = src.index(t["from"])
+            end = src.index(t["to"], start) + len(t["to"])
+            texts = [(f"{t['file']} (header)", src[start:end])]
+        out.add("engine-vendored", v["name"], "", v["spdx"], texts, holder=v["holder"],
+                source=f"{FORK}/tree/{args.tag}/{os.path.dirname(v['files'][0])}", note=v["reason"])
+
     for comp in ecur["c_components"]:
         if "package" in comp:
             pdir = os.path.join(base, "packages", next(p for p in os.listdir(os.path.join(base, "packages"))
@@ -179,13 +193,13 @@ def add_cli(out, args, cur, used, node_src):
         note = ""
         lic = set()
         for k, v in texts:
-            if not k.upper().startswith("NOTICE"):
+            if not os.path.basename(k).upper().startswith("NOTICE"):
                 lic |= common.classify(v)
         spdx = " AND ".join(sorted(lic)) if lic else ""
         if row["module"] in ccur["go_overrides"]:
             ov = ccur["go_overrides"][row["module"]]
             used.add(("go_overrides", row["module"]))
-            texts = [(k, v) for k, v in texts if k in ov["texts"] or k.upper().startswith("NOTICE")]
+            texts = [(k, v) for k, v in texts if k in ov["texts"] or os.path.basename(k).upper().startswith("NOTICE")]
             spdx, note = ov["spdx"], ov["reason"]
         if not spdx:
             fail(f"Go module {mv}: no license recognized in {[k for k, _ in texts]}")
@@ -239,6 +253,12 @@ def add_cli(out, args, cur, used, node_src):
             out.add("cli-node-excluded", name, "", "none", [], note=ncur["excluded"][name]["reason"])
         else:
             fail(f"the Node.js LICENSE has a section for {name} ({location}) that curated.json does not classify")
+    pf = ccur["pkg_fetch"]
+    lock = common.read_json(os.path.join(args.repo, "cli-ext", "package-lock.json"))
+    out.add("cli-node", pf["name"], lock["packages"][pf["lock_key"]]["version"], pf["spdx"],
+            [("license.md", common.read_text(os.path.join(base, "extra", pf["text"])))],
+            holder=pf["holder"], source=f"https://www.npmjs.com/package/@yao-pkg/pkg-fetch/v/{lock['packages'][pf['lock_key']]['version']}",
+            note=pf["reason"])
     for add in ncur["additional"]:
         t = add["text"]
         if "node" in t:
@@ -261,6 +281,7 @@ SECTIONS = [
     ("hasura", "HASURA GRAPHQL ENGINE AND CLI"),
     ("engine", "GRAPHQL ENGINE: HASKELL PACKAGES LINKED INTO THE EXECUTABLE"),
     ("engine-c", "GRAPHQL ENGINE: C LIBRARIES COMPILED INTO THE EXECUTABLE"),
+    ("engine-vendored", "GRAPHQL ENGINE: THIRD-PARTY CODE VENDORED IN PACKAGES OF THIS REPOSITORY"),
     ("cli-go", "CLI: GO STANDARD LIBRARY AND MODULES"),
     ("cli-npm", "CLI: cli-ext AND THE NPM PACKAGES IT BUNDLES"),
     ("cli-node", "CLI: THE NODE.JS RUNTIME EMBEDDED IN cli-ext"),
@@ -315,7 +336,8 @@ def render(out, args, cur, counts, libs):
         lines.extend(textwrap.wrap(para, 79, break_on_hyphens=False))
         w("")
     lines.extend(textwrap.wrap(
-        f"Engine: {counts['engine']} Haskell packages and {counts['engine-c']} C libraries. "
+        f"Engine: {counts['engine']} Haskell packages, {counts['engine-c']} C libraries and "
+        f"{counts['engine-vendored']} third-party sources vendored in its own packages. "
         f"CLI: {counts['go']} Go modules, {counts['npm']} npm packages and the Node.js "
         f"{cur['node']['version']} runtime.", 79, break_on_hyphens=False))
     w("")
@@ -407,6 +429,7 @@ def main():
     counts = {
         "engine": sum(1 for c in out.components if c["section"] == "engine"),
         "engine-c": sum(1 for c in out.components if c["section"] == "engine-c"),
+        "engine-vendored": sum(1 for c in out.components if c["section"] == "engine-vendored"),
         "go": sum(1 for c in out.components if c["section"] == "cli-go") - 1,
         "npm": len({c["name"] for c in out.components if c["section"] == "cli-npm" and c["version"]}),
     }
