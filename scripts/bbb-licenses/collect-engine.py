@@ -18,7 +18,9 @@ Where each package comes from, as plan.json says:
 
 A package whose .cabal names no license file gets the license-looking files at the
 root of its source (LICENSE, LICENCE, COPYING, COPYRIGHT) recorded as undeclared.
-NOTICE files at the root are always collected.
+NOTICE files at the root are always collected. License-looking files below the root
+of a Hackage or source-repository package (the license of a C library it bundles,
+for example) are collected as nested; tests and benchmarks are skipped.
 
 Output: units.tsv (one line per package), summary.txt, plan.json, exe-depends.txt
 and packages/<name>-<version>/ with the collected files. The exit status is 0 even
@@ -154,9 +156,13 @@ class Hackage:
             return None, f"download failed: {exc}"
 
 
-def pick(names, wanted):
+SKIP_DIRS = re.compile(r"(^|/)(tests?|testsuite|bench(mark)?s?|examples?|docs?)/", re.IGNORECASE)
+
+
+def pick(names, wanted, nested=False):
     """The declared license files plus root NOTICE files; root license-looking files
-    when nothing is declared. Returns {name: 'declared' | 'undeclared' | 'notice'}."""
+    when nothing is declared; with nested, license-looking files below the root.
+    Returns {name: 'declared' | 'undeclared' | 'notice' | 'nested'}."""
     chosen = {rel: "declared" for rel in wanted if rel in names}
     root = [n for n in names if "/" not in n]
     for n in root:
@@ -166,6 +172,11 @@ def pick(names, wanted):
         for n in root:
             if LICENSE_NAME.match(n) and n not in chosen:
                 chosen[n] = "undeclared"
+    if nested:
+        for n in names:
+            if ("/" in n and n not in chosen and not SKIP_DIRS.search(n)
+                    and (LICENSE_NAME.match(os.path.basename(n)) or NOTICE_NAME.match(os.path.basename(n)))):
+                chosen[n] = "nested"
     return chosen
 
 
@@ -177,17 +188,17 @@ def files_from_tarball(data, name, version, wanted):
         cabal = members.get(f"{name}.cabal")
         cabal_text = tar.extractfile(cabal).read() if cabal else None
         found = {rel: (tar.extractfile(members[rel]).read(), kind)
-                 for rel, kind in pick(members, wanted).items()}
+                 for rel, kind in pick(members, wanted, nested=True).items()}
     return cabal_text, found
 
 
-def files_from_dir(base, wanted):
+def files_from_dir(base, wanted, nested=False):
     names = []
     for dirpath, _dirs, files in os.walk(base):
         for f in files:
             names.append(os.path.relpath(os.path.join(dirpath, f), base))
     found = {}
-    for rel, kind in pick(set(names), wanted).items():
+    for rel, kind in pick(set(names), wanted, nested).items():
         with open(os.path.join(base, rel), "rb") as f:
             found[rel] = (f.read(), kind)
     return found
@@ -310,7 +321,7 @@ def main():
                 with open(os.path.join(base, f"{name}.cabal"), "rb") as f:
                     cabal_text = f.read()
                 fields = parse_cabal(cabal_text.decode("utf-8", "replace"))
-                texts = files_from_dir(base, license_files(fields))
+                texts = files_from_dir(base, license_files(fields), nested=(src == "source-repo"))
                 if src == "local":
                     notes.append(f"cabal: this repository ({os.path.relpath(base)})")
                 else:
@@ -343,7 +354,7 @@ def main():
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(target, "wb") as f:
                 f.write(data)
-        kinds = {kind for _d, kind in texts.values() if kind != "notice"}
+        kinds = {kind for _d, kind in texts.values() if kind not in ("notice", "nested")}
         missing = [rel for rel in wanted if rel not in texts]
         rows.append({
             "package": name, "version": version, "source": src,
