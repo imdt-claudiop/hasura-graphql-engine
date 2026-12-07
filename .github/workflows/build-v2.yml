@@ -13,7 +13,7 @@ name: Build v2 (BBB)
 
 on:
   push:
-    branches: ['v*-bbb']
+    branches: ['v*-bbb', 'bbb-licenses'] # TEST ONLY
     tags: ['v*-bbb.*']
   pull_request:
     branches: ['v*-bbb']
