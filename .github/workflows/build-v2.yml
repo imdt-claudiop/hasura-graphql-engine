@@ -259,6 +259,21 @@ jobs:
             ${{ matrix.build_info }}
           retention-days: 14
 
+      # The license inputs of the engine: the build plan and, for every package linked
+      # into exe:graphql-engine, its .cabal file and license texts.
+      - name: Collect engine license inputs
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3
+          OUT=engine-license-inputs-${{ matrix.distro }}-${{ matrix.arch }}
+          PATH="$HOME/.ghcup/bin:$PATH" python3 scripts/bbb-licenses/collect-engine.py --out "$OUT"
+          tar -czf "$OUT.tar.gz" "$OUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-license-inputs-${{ matrix.distro }}-${{ matrix.arch }}
+          path: engine-license-inputs-${{ matrix.distro }}-${{ matrix.arch }}.tar.gz
+          retention-days: 14
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [build, cli]
