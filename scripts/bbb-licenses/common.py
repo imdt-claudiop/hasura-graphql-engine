@@ -68,6 +68,23 @@ def curated():
     return read_json(os.path.join(HERE, "curated.json"))
 
 
+LOADER = re.compile(r"^ld-linux[-.]")
+
+
+def library_names(needed, sonames):
+    """Printed names of NEEDED entries, glibc first, then alphabetical; raises on an unknown soname."""
+    unknown = sorted(set(needed) - set(sonames))
+    if unknown:
+        raise SystemExit(f"NEEDED entries without a name in curated.json system_libraries: {unknown}")
+    names = {sonames[n] for n in needed}
+    return sorted(names, key=lambda n: (n != "glibc", n.lower()))
+
+
+def library_sentence(engine, cli_ext):
+    return (f"Libraries the executables load dynamically from the system are not part of them and are not "
+            f"listed: the engine loads {', '.join(engine)}; cli-ext, inside the CLI, loads {', '.join(cli_ext)}.")
+
+
 def read_text(path):
     with open(path, "rb") as f:
         return f.read().decode("utf-8", "replace")

@@ -267,7 +267,29 @@ SECTIONS = [
 ]
 
 
-def render(out, args, cur, counts):
+def system_libraries(args, cur):
+    """Printed names of the libraries the engine executables and cli-ext load, from their NEEDED entries.
+    Builds may differ only in the dynamic loader."""
+    sonames = cur["system_libraries"]["sonames"]
+    result = {}
+    for key, dirs in (("engine", args.engine), ("cli-ext", args.cli)):
+        sets = {}
+        for d in dirs:
+            path = os.path.join(d, "elf.json")
+            if not os.path.exists(path):
+                fail(f"{d} has no elf.json (NEEDED entries of the executable)")
+            sets[d] = common.read_json(path)["needed"]
+        first = dirs[0]
+        for d in dirs[1:]:
+            a = {n for n in sets[d] if not common.LOADER.match(n)}
+            b = {n for n in sets[first] if not common.LOADER.match(n)}
+            if a != b:
+                fail(f"NEEDED entries differ between {first} and {d}: {sorted(a ^ b)}")
+        result[key] = common.library_names([n for d in dirs for n in sets[d]], sonames)
+    return result
+
+
+def render(out, args, cur, counts, libs):
     lines = []
     w = lines.append
     w("Hasura GraphQL Engine and CLI: licenses")
@@ -287,9 +309,8 @@ def render(out, args, cur, counts):
         "\"Hasura\" is a trademark of Hasura, Inc. The CLI and cli-ext are built from the cli and cli-ext "
         "directories of the fork, which do not modify upstream.",
         "Each component below names its license, where its source is, and the license texts it ships, by "
-        "reference to the texts reproduced once each at the end of this file. Libraries the executables load "
-        "dynamically from the system (glibc, libgmp, libpq, libkrb5, unixODBC, libnuma, libstdc++, libgcc_s) are "
-        "not part of them and are not listed.",
+        "reference to the texts reproduced once each at the end of this file. "
+        + common.library_sentence(libs["engine"], libs["cli-ext"]),
     ]:
         lines.extend(textwrap.wrap(para, 79, break_on_hyphens=False))
         w("")
@@ -389,11 +410,13 @@ def main():
         "go": sum(1 for c in out.components if c["section"] == "cli-go") - 1,
         "npm": len({c["name"] for c in out.components if c["section"] == "cli-npm" and c["version"]}),
     }
-    text = render(out, args, cur, counts)
+    libs = system_libraries(args, cur)
+    text = render(out, args, cur, counts, libs)
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(text)
     with open(args.inventory, "w", encoding="utf-8") as f:
-        json.dump({"tag": args.tag, "commit": args.commit, "counts": counts, "components": out.components,
+        json.dump({"tag": args.tag, "commit": args.commit, "counts": counts, "system_libraries": libs,
+                   "components": out.components,
                    "texts": {out.texts[s]["id"]: out.texts[s]["text"] for s in out.order}}, f, indent=1)
     print(f"{args.out}: {len(text.encode())} bytes, {len(out.components)} components, {len(out.texts)} distinct texts; {counts}")
 

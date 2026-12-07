@@ -2,7 +2,8 @@
 """Check hasura-licenses.txt against the inputs it was generated from.
 
 The CLI claims C1a to C7b are the 28 rows of the conference of the CLI license
-notice done on release v2.50.7-bbb.5; E1 to E6 cover the engine; M1 the source
+notice done on release v2.50.7-bbb.5; E1 to E7 cover the engine (E7 also cli-ext's
+system libraries); M1 the source
 code offer that MPL-2.0 section 3.2(a) asks for. Every claim is checked on every
 architecture given. Prints one line per claim, writes a Markdown table to
 $GITHUB_STEP_SUMMARY when set, and exits 1 if any claim fails.
@@ -281,6 +282,30 @@ def check_engine(ch, engine_dirs, inv, cur, repo):
              f"hedis listed: {bool(hedis)}")
 
 
+def check_libraries(ch, engine_dirs, cli_dirs, cur, text):
+    """E7: the libraries the file names as loaded dynamically are exactly the NEEDED entries
+    measured in every engine build and in cli-ext."""
+    sonames = cur["system_libraries"]["sonames"]
+    flat = re.sub(r"\s+", " ", text)
+    m = re.search(r"the engine loads (.+?); cli-ext, inside the CLI, loads (.+?)\.", flat)
+    named = {"engine": m.group(1).split(", ") if m else None, "cli-ext": m.group(2).split(", ") if m else None}
+    problems = []
+    measured = {}
+    for key, dirs in (("engine", engine_dirs), ("cli-ext", cli_dirs)):
+        for d in dirs:
+            needed = common.read_json(os.path.join(d, "elf.json"))["needed"]
+            unknown = sorted(set(needed) - set(sonames))
+            if unknown:
+                problems.append(f"{d}: NEEDED without a name {unknown}")
+                continue
+            names = sorted({sonames[n] for n in needed}, key=lambda n: (n != "glibc", n.lower()))
+            measured.setdefault(key, names)
+            if names != named[key]:
+                problems.append(f"{key} {os.path.basename(d.rstrip('/'))}: measured {names}, file names {named[key]}")
+    ch.claim("E7", "the libraries named as loaded dynamically are the NEEDED entries of every engine build and cli-ext",
+             m and not problems, "; ".join(problems) or f"engine {measured.get('engine')}; cli-ext {measured.get('cli-ext')}")
+
+
 def check_mpl(ch, inv, text):
     bad = []
     mpl = [c for c in inv["components"] if "MPL" in c["spdx"]]
@@ -314,6 +339,7 @@ def main():
              f"{inv['tag']} {inv['commit'][:10]}")
     check_cli(ch, sorted(args.cli), inv, cur, node_src, common.read_json(args.trees))
     check_engine(ch, sorted(args.engine), inv, cur, args.repo)
+    check_libraries(ch, sorted(args.engine), sorted(args.cli), cur, text)
     check_mpl(ch, inv, text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

@@ -49,6 +49,15 @@
     ]
   },
 
+  "system_libraries": {
+    "about": "Names printed for the NEEDED entries of the engine executables and of cli-ext. A soname that is not here fails generate.py.",
+    "sonames": {
+      "libc.so.6": "glibc", "libm.so.6": "glibc", "ld-linux-x86-64.so.2": "glibc", "ld-linux-aarch64.so.1": "glibc",
+      "libstdc++.so.6": "libstdc++", "libgcc_s.so.1": "libgcc_s", "libgmp.so.10": "libgmp", "libpq.so.5": "libpq",
+      "libodbc.so.2": "unixODBC", "libz.so.1": "zlib"
+    }
+  },
+
   "cli": {
     "extra_files": {
       "pkg-LICENSE": "cli-ext/node_modules/@yao-pkg/pkg/LICENSE"
@@ -124,7 +133,7 @@
       "gtest": {"reason": "test framework, not compiled into the runtime"}
     },
     "additional": [
-      {"name": "fp16 (in V8)", "holder": "Marat Dukhan", "spdx": "MIT", "text": {"node": "deps/v8/third_party/fp16/LICENSE"},
+      {"name": "fp16 (in V8)", "holder": "Facebook Inc., Georgia Institute of Technology, Google LLC", "spdx": "MIT", "text": {"node": "deps/v8/third_party/fp16/LICENSE"},
        "evidence": {"node": "tools/v8_gypfiles/v8.gyp", "contains": "'fp16'"}, "reason": "header-only library that V8 includes; not listed in the Node.js LICENSE"},
       {"name": "fast_float (in V8)", "holder": "The fast_float authors", "spdx": "MIT", "text": {"vendored": "fast_float-LICENSE-MIT"},
        "evidence": {"node": "deps/v8/src/numbers/conversions.cc", "contains": "third_party/fast_float/src/include/fast_float/fast_float.h"},

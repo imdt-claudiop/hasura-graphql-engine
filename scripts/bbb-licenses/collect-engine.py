@@ -22,8 +22,10 @@ NOTICE files at the root are always collected. License-looking files below the r
 of a Hackage or source-repository package (the license of a C library it bundles,
 for example) are collected as nested; tests and benchmarks are skipped.
 
-Output: units.tsv (one line per package), summary.txt, plan.json, exe-depends.txt
-and packages/<name>-<version>/ with the collected files. The exit status is 0 even
+Output: units.tsv (one line per package), summary.txt, plan.json, exe-depends.txt,
+packages/<name>-<version>/ with the collected files and, with --exe, elf.json: the
+NEEDED entries (readelf -d) of the built engine executable, the libraries it loads
+dynamically from the system. The exit status is 0 even
 when a package has no license or no license text: this script measures; the
 generator decides.
 
@@ -278,6 +280,7 @@ def main():
     ap.add_argument("--ghc-pkg", default="ghc-pkg")
     ap.add_argument("--no-download", action="store_true",
                     help="do not fetch Hackage or GHC source tarballs for GHC's own libraries")
+    ap.add_argument("--exe", help="the built engine executable, for its NEEDED entries")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -293,6 +296,10 @@ def main():
         shutil.rmtree(out)
     os.makedirs(os.path.join(out, "packages"))
     shutil.copy(args.plan, os.path.join(out, "plan.json"))
+    if args.exe:
+        dyn = subprocess.run(["readelf", "-d", args.exe], check=True, capture_output=True, text=True).stdout
+        with open(os.path.join(out, "elf.json"), "w", encoding="utf-8") as f:
+            json.dump({"needed": re.findall(r"\(NEEDED\).*\[(.+?)\]", dyn)}, f, indent=1)
 
     packages = {}
     for unit in deps:

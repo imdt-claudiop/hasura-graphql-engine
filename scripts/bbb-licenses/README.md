@@ -9,7 +9,8 @@ How it is made, in `.github/workflows/build-v2.yml`:
 1. Each engine build job runs `collect-engine.py` after the build: it follows the library
    dependencies of `exe:graphql-engine` in `dist-newstyle/cache/plan.json` and collects,
    per package, its `.cabal` file and license files (from the Hackage cache, the
-   `source-repository-package` checkouts, this repository, or GHC's sources).
+   `source-repository-package` checkouts, this repository, or GHC's sources), plus the
+   NEEDED entries of the built executable (`readelf -d`), the system libraries it loads.
 2. Each CLI job runs `collect-cli.py` after the build: the Go build information of the
    CLI and the license files of its modules, the npm packages in the pkg snapshot of
    cli-ext, `process.versions`/`process.config` of the Node.js runtime embedded in it,
@@ -20,8 +21,9 @@ How it is made, in `.github/workflows/build-v2.yml`:
 `curated.json` holds what the inputs cannot decide, each entry with its reason: packages
 without a license file, the license chosen for a dual-licensed package, C libraries
 compiled into the engine, which sections of the Node.js `LICENSE` are compiled into the
-runtime, components of V8 the `LICENSE` does not list, and the counts of the last
-reviewed inventory. `generate.py` fails on any component it cannot place and on any
+runtime, components of V8 the `LICENSE` does not list, the names printed for the system
+libraries the executables load (by soname; an unknown soname fails), and the counts of
+the last reviewed inventory. `generate.py` fails on any component it cannot place and on any
 curated entry that no longer matches; `test.py` fails when a claim stops holding.
 
 After a bump (Hasura, GHC, Go, Node.js, npm or Haskell dependencies), a failing
