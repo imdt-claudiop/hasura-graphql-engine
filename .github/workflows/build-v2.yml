@@ -11,7 +11,7 @@ name: Build v2 (BBB)
 
 on:
   push:
-    branches: ['v*-bbb']
+    branches: ['v*-bbb', 'bbb-licenses'] # TEST ONLY
     tags: ['v*-bbb.*']
   pull_request:
     branches: ['v*-bbb']
@@ -30,6 +30,7 @@ env:
 
 jobs:
   cli:
+    if: false # TEST ONLY: collection-only run
     strategy:
       fail-fast: false
       matrix:
@@ -199,6 +200,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Cache ghcup and cabal store
+        if: false # TEST ONLY: do not save a download-only store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           # dist-newstyle is deliberately not cached: two distros would blow
@@ -228,9 +230,12 @@ jobs:
           else
             export HASURA_VERSION="dev-${GITHUB_SHA::8}"
           fi
-          ./scripts/build-v2.sh build --jobs 4
+          # TEST ONLY: same solve and freeze as the build, writes plan.json, compiles nothing
+          echo "$HASURA_VERSION" > server/CURRENT_VERSION
+          PATH="$HOME/.ghcup/bin:$PATH" cabal build --only-download graphql-engine
 
       - name: Collect binary and build info
+        if: false # TEST ONLY
         run: |
           BIN=$(find dist-newstyle/build -type f -name graphql-engine -path '*/x/graphql-engine/*' | head -n1)
           OUT=hasura-graphql-engine-${{ matrix.distro }}-${{ matrix.arch }}
@@ -252,6 +257,7 @@ jobs:
           ./"$OUT" version
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: false # TEST ONLY
         with:
           name: hasura-graphql-engine-${{ matrix.distro }}-${{ matrix.arch }}
           path: |
